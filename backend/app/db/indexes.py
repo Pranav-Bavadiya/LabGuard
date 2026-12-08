@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import logging
+
 from pymongo import ASCENDING, DESCENDING
 
 from .mongodb import get_database
+
+logger = logging.getLogger(__name__)
 
 
 async def ensure_indexes() -> None:
     """Create indexes required by core collections."""
     db = get_database()
+    logger.info("Ensuring database indexes")
 
     await db["users"].create_index(
         [("email", ASCENDING)], unique=True, name="users_email_unique"
@@ -31,3 +36,4 @@ async def ensure_indexes() -> None:
         [("assignment_id", ASCENDING), ("generated_at", DESCENDING)],
         name="reports_assignment_generated_idx",
     )
+    logger.info("Database indexes ensured (users, classes, documents, reports)")

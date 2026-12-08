@@ -15,6 +15,7 @@ export function CreateAssignmentForm({ courseId, onSuccess, onCancel }: CreateAs
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [plagiarismThreshold, setPlagiarismThreshold] = useState(0);
 
   const { mutate, isPending } = useCreateAssignment();
 
@@ -30,6 +31,7 @@ export function CreateAssignmentForm({ courseId, onSuccess, onCancel }: CreateAs
       description,
       dueDate: dueDate || undefined,
       file,
+      plagiarismThreshold,
     };
 
     mutate(payload, {
@@ -38,6 +40,7 @@ export function CreateAssignmentForm({ courseId, onSuccess, onCancel }: CreateAs
         setDescription("");
         setDueDate("");
         setFile(null);
+        setPlagiarismThreshold(0);
         onSuccess?.();
       },
     });
@@ -85,6 +88,31 @@ export function CreateAssignmentForm({ courseId, onSuccess, onCancel }: CreateAs
           onChange={(e) => setDueDate(e.target.value)}
           className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-shadow dark:bg-slate-900/50 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-blue-600"
         />
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between">
+          <label htmlFor="plagiarism-threshold" className="text-sm font-medium text-slate-700 dark:text-slate-300">
+            Plagiarism Threshold
+          </label>
+          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            {plagiarismThreshold}
+          </span>
+        </div>
+        <input
+          id="plagiarism-threshold"
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={plagiarismThreshold}
+          onChange={(e) => setPlagiarismThreshold(Number(e.target.value))}
+          className="w-full accent-slate-900 dark:accent-slate-100"
+        />
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Two students are placed in the same plagiarism cluster when their pairwise
+          similarity is at or above this value. Every student still keeps their own report.
+        </p>
       </div>
 
       <div className="space-y-1">

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Optional
 from uuid import uuid4
@@ -7,8 +8,12 @@ from uuid import uuid4
 from bson import ObjectId
 
 from ..db.mongodb import get_database
+from ..db.repo_logging import instrument_repository
+
+logger = logging.getLogger(__name__)
 
 
+@instrument_repository
 class ReportRepository:
     """MongoDB report repository."""
 
@@ -32,8 +37,29 @@ class ReportRepository:
         input_fingerprint: str | None = None,
         submission_count: int | None = None,
         document_count: int | None = None,
+        code_evidence: dict | None = None,
+        applied_weights: dict | None = None,
+        plagiarism_threshold: float | None = None,
+        zip_aggregation: dict | None = None,
     ) -> dict:
-        """Create a new report."""
+        """Create a new report.
+
+        ``code_evidence`` is purely additive (AST/token breakdown per
+        document pair) and optional -- existing callers/readers that don't
+        know about it are unaffected; it defaults to an empty dict so older
+        report documents without it remain readable (Part 9).
+
+        ``applied_weights`` records the text/code parameter weights used
+        for THIS execution (ZIP-submission spec Part 6.4: "a future report
+        must be able to show which weights were used to generate its
+        scores... Changing weights for a later execution must not silently
+        modify the interpretation of an earlier report"). ``plagiarism_threshold``
+        records the assignment's clustering threshold (pairwise similarity
+        needed to join two students in a cluster) applied for this execution. ``zip_aggregation`` carries per-submission
+        file-level breakdowns for ZIP submissions (Part 8/Part 10), keyed by
+        submission id. All three are additive and default to ``None``/``{}``
+        so older report documents remain readable.
+        """
         db = get_database()
         collection = db[self.collection_name]
 
@@ -48,6 +74,10 @@ class ReportRepository:
             "input_fingerprint": input_fingerprint,
             "submission_count": submission_count,
             "document_count": document_count,
+            "code_evidence": code_evidence or {},
+            "applied_weights": applied_weights,
+            "plagiarism_threshold": plagiarism_threshold,
+            "zip_aggregation": zip_aggregation or {},
         }
 
         result = await collection.insert_one(report_data)
@@ -65,6 +95,7 @@ class ReportRepository:
             try:
                 report = await collection.find_one({"_id": ObjectId(report_id)})
             except Exception:
+                logger.debug("ReportRepository.get_report_by_id: ObjectId lookup failed, trying legacy string id fallback")
                 report = None
 
             # Fallback to logical report_id (UUID-style) for newer callers.
@@ -75,6 +106,7 @@ class ReportRepository:
                 return self._serialize_report(report)
             return report
         except Exception:
+            logger.warning("ReportRepository.get_report_by_id: swallowed exception (returning fallback)", exc_info=True)
             return None
 
     async def list_assignment_reports(self, assignment_id: str) -> list[dict]:

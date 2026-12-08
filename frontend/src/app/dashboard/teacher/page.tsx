@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, ClipboardCheck, Loader2, Users, AlertCircle } from "lucide-react";
 
 import { useAuthStore } from "@/store/authStore";
-import { useCourses } from "@/features/teacher/api";
+import { useCourses, useTeacherDashboardStats } from "@/features/teacher/api";
 import { CourseCard } from "@/components/ui/course-card";
 
 export default function TeacherDashboardPage() {
@@ -28,15 +28,30 @@ export default function TeacherDashboardPage() {
   }, [user, router]);
  
   const { data: courses, isLoading, isError, error } = useCourses();
+  const {
+    studentsEnrolled,
+    pendingSubmissions,
+    isLoading: statsLoading,
+    isError: statsError,
+  } = useTeacherDashboardStats(courses);
  
   if (!user || user.role !== "teacher") 
     return null;
 
+  const isAnyError = isError || statsError;
+  const isAnyLoading = isLoading || statsLoading;
+
+  const enrolledDisplay = isAnyError ? "—" : isAnyLoading ? "—" : studentsEnrolled;
+  const enrolledTitle = isAnyError ? "Could not load" : undefined;
+
+  const pendingDisplay = isAnyError ? "—" : isAnyLoading ? "—" : pendingSubmissions;
+  const pendingTitle = isAnyError ? "Could not load" : undefined;
+
   // Non-blocking render - show content immediately, load courses in background
   const teacherStats = [
     { label: "Active Courses", value: courses?.length || 0, icon: BookOpen, color: "text-blue-500" },
-    { label: "Students Enrolled", value: 0, icon: Users, color: "text-green-500" },
-    { label: "Pending Submissions", value: 0, icon: ClipboardCheck, color: "text-amber-500" },
+    { label: "Students Enrolled", value: enrolledDisplay, title: enrolledTitle, icon: Users, color: "text-green-500" },
+    { label: "Pending Submissions", value: pendingDisplay, title: pendingTitle, icon: ClipboardCheck, color: "text-amber-500" },
   ];
 
   return (
@@ -64,7 +79,12 @@ export default function TeacherDashboardPage() {
                 {stat.label}
               </span>
             </div>
-            <p className="text-3xl font-bold text-slate-900 dark:text-white mt-3">{stat.value}</p>
+            <p
+              className="text-3xl font-bold text-slate-900 dark:text-white mt-3"
+              title={stat.title}
+            >
+              {stat.value}
+            </p>
           </div>
         ))}
       </div>

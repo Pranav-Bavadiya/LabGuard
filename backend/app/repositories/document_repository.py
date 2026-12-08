@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Optional
 
 from bson import ObjectId
 
 from ..db.mongodb import get_database
+from ..db.repo_logging import instrument_repository
+
+logger = logging.getLogger(__name__)
 
 
+@instrument_repository
 class DocumentRepository:
     """MongoDB document repository."""
 
@@ -71,6 +76,7 @@ class DocumentRepository:
             try:
                 doc = await collection.find_one({"_id": ObjectId(normalized_id)})
             except Exception:
+                logger.debug("DocumentRepository.get_document_by_id: ObjectId lookup failed, trying legacy string id fallback")
                 doc = None
 
             # Backward-compatible fallback for records keyed by explicit string id.
@@ -81,6 +87,7 @@ class DocumentRepository:
                 return self._serialize_document(doc)
             return None
         except Exception:
+            logger.warning("DocumentRepository.get_document_by_id: swallowed exception (returning fallback)", exc_info=True)
             return None
 
     async def delete_document(self, document_id: str) -> bool:
@@ -95,6 +102,7 @@ class DocumentRepository:
             try:
                 result = await collection.delete_one({"_id": ObjectId(normalized_id)})
             except Exception:
+                logger.debug("DocumentRepository.delete_document: ObjectId lookup failed, trying legacy string id fallback")
                 result = None
 
             if result is not None and result.deleted_count > 0:
@@ -104,6 +112,7 @@ class DocumentRepository:
             fallback = await collection.delete_one({"id": normalized_id})
             return fallback.deleted_count > 0
         except Exception:
+            logger.warning("DocumentRepository.delete_document: swallowed exception (returning fallback)", exc_info=True)
             return False
 
     async def list_user_documents(self, owner_id: str) -> list[dict]:

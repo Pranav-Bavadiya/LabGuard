@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -9,6 +10,8 @@ from pydantic import BaseModel
 
 from ...services.auth_service import AuthService
 from ...services.class_service import ClassService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 class_service = ClassService()
@@ -62,7 +65,11 @@ async def create_class(
 ) -> dict:
     teacher_id, role = await _get_requester_context(credentials)
     if role not in {"teacher", "admin"}:
+        logger.warning("Create class denied | user_id=%s role=%s", teacher_id, role)
         raise HTTPException(status_code=403, detail="Only teacher can create class")
+    logger.info(
+        "Creating class | teacher_id=%s name=%r class_code=%s", teacher_id, payload.name, payload.class_code
+    )
 
     try:
         class_doc = await class_service.create_class(
@@ -72,10 +79,13 @@ async def create_class(
             description=payload.description,
             section=payload.section,
         )
+        logger.info("Class created | class_id=%s teacher_id=%s", class_doc["class_id"], teacher_id)
         return {"message": "Class created", "data": {"class_id": class_doc["class_id"]}}
     except ValueError as e:
+        logger.warning("Create class rejected | teacher_id=%s reason=%s", teacher_id, e)
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
+    except Exception:
+        logger.exception("Create class failed | teacher_id=%s", teacher_id)
         raise HTTPException(status_code=500, detail="Failed to create class")
 
 
@@ -89,6 +99,7 @@ async def list_my_classes(
         raise HTTPException(status_code=401, detail="Invalid token")
 
     classes = await class_service.list_my_classes(user_id)
+    logger.debug("Listed classes | user_id=%s count=%d", user_id, len(classes))
     return {"message": "Classes retrieved", "data": classes}
 
 
@@ -111,14 +122,18 @@ async def join_class_by_code(
     if not student_id:
         raise HTTPException(status_code=401, detail="Invalid token")
 
+    logger.info("Join class attempt | student_id=%s", student_id)
     try:
         result = await class_service.join_class_by_code(payload.join_code, student_id)
+        logger.info("Joined class | student_id=%s result=%s", student_id, result)
         return {"message": "Joined class successfully", "data": result}
     except ValueError as e:
+        logger.warning("Join class rejected | student_id=%s reason=%s", student_id, e)
         raise HTTPException(status_code=400, detail=str(e))
     except HTTPException:
         raise
     except Exception:
+        logger.exception("Join class failed | student_id=%s", student_id)
         raise HTTPException(status_code=500, detail="Failed to join class")
 
 
@@ -126,6 +141,7 @@ async def join_class_by_code(
 async def get_class_details(class_id: str) -> dict:
     class_doc = await class_service.get_class(class_id)
     if not class_doc:
+        logger.warning("Class not found | class_id=%s", class_id)
         raise HTTPException(status_code=404, detail="Class not found")
     return {"message": "Class retrieved", "data": class_doc}
 
@@ -137,6 +153,7 @@ async def delete_class(
 ) -> dict:
     requester_id, role = await _get_requester_context(credentials)
     if role not in {"teacher", "admin"}:
+        logger.warning("Delete class denied | user_id=%s role=%s class_id=%s", requester_id, role, class_id)
         raise HTTPException(status_code=403, detail="Only teacher can delete class")
 
     class_doc = await class_service.get_class(class_id)
@@ -144,13 +161,16 @@ async def delete_class(
         raise HTTPException(status_code=404, detail="Class not found")
 
     if role == "teacher" and class_doc.get("teacher_id") != requester_id:
+        logger.warning("Delete class denied (not owner) | user_id=%s class_id=%s", requester_id, class_id)
         raise HTTPException(
             status_code=403, detail="Not authorized to delete this class"
         )
 
     success = await class_service.delete_class(class_id)
     if not success:
+        logger.warning("Delete class: nothing deleted | class_id=%s", class_id)
         raise HTTPException(status_code=404, detail="Class not found")
+    logger.info("Class deleted | class_id=%s by user_id=%s role=%s", class_id, requester_id, role)
     return {"message": "Class deleted", "data": {"class_id": class_id}}
 
 
@@ -161,21 +181,26 @@ async def leave_class(
 ) -> dict:
     student_id, role = await _get_requester_context(credentials)
     if role != "student":
+        logger.warning("Leave class denied | user_id=%s role=%s", student_id, role)
         raise HTTPException(status_code=403, detail="Only students can leave class")
 
     try:
         success = await class_service.leave_class(class_id, student_id)
         if not success:
+            logger.warning("Leave class failed | student_id=%s class_id=%s", student_id, class_id)
             raise HTTPException(status_code=400, detail="Failed to leave class")
+        logger.info("Left class | student_id=%s class_id=%s", student_id, class_id)
         return {"message": "Left class successfully", "data": {"class_id": class_id}}
     except ValueError as e:
         detail = str(e)
+        logger.warning("Leave class rejected | student_id=%s class_id=%s reason=%s", student_id, class_id, detail)
         if detail == "Class not found":
             raise HTTPException(status_code=404, detail=detail)
         raise HTTPException(status_code=400, detail=detail)
     except HTTPException:
         raise
     except Exception:
+        logger.exception("Leave class crashed | student_id=%s class_id=%s", student_id, class_id)
         raise HTTPException(status_code=500, detail="Failed to leave class")
 
 
@@ -202,6 +227,7 @@ async def list_class_students(
         raise HTTPException(status_code=404, detail="Class not found")
 
     students = await class_service.list_class_students(class_id)
+    logger.debug("Listed class students | class_id=%s count=%d requester=%s", class_id, len(students), requester_id)
     return {
         "message": "Students retrieved",
         "data": {"class_id": class_id, "students": students},

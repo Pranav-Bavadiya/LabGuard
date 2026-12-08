@@ -1,6 +1,8 @@
 import { Submission } from "@/features/teacher/api";
-import { CheckCircle2, Clock, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, XCircle } from "lucide-react";
 import clsx from "clsx";
+import { useState } from "react";
+import { apiClient } from "@/lib/api-client";
 
 interface SubmissionRowProps {
   submission: Submission;
@@ -11,6 +13,33 @@ export function SubmissionRow({ submission }: SubmissionRowProps) {
   const isProcessing = submission.status === "processing";
   const isFailed = submission.status === "failed";
   const isMissing = submission.status === "not_submitted";
+
+  const [downloading, setDownloading] = useState(false);
+
+  const handleViewFile = async () => {
+    if (!submission.documentId || downloading) return;
+    setDownloading(true);
+    try {
+      const res = await apiClient.get<Blob>(
+        `/documents/${submission.documentId}/download`,
+        { responseType: "blob" }
+      );
+      const blob = res.data;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      // Open in a new tab so PDFs render in the browser
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.click();
+      // Clean up after a short delay
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      console.error("Failed to download document:", err);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
     <div className="flex items-center justify-between border-b border-slate-200 py-4 last:border-0 dark:border-slate-800">
@@ -42,15 +71,21 @@ export function SubmissionRow({ submission }: SubmissionRowProps) {
       
       <div className="flex items-center gap-4">
         {submission.documentId && (
-          <a
-            href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001/api/v1"}/documents/${submission.documentId}/download`}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => console.log('View PDF button clicked - Document ID:', submission.documentId)}
-            className="text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 transition-colors dark:bg-blue-900/20 dark:text-blue-400 dark:border-blue-800"
+          <button
+            type="button"
+            onClick={handleViewFile}
+            disabled={downloading}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 transition-colors disabled:opacity-60 disabled:cursor-not-allowed dark:bg-blue-900/20 dark:text-blue-400 dark:border-blue-800"
           >
-            View PDF
-          </a>
+            {downloading ? (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Opening...
+              </>
+            ) : (
+              "View File"
+            )}
+          </button>
         )}
         <span
           className={clsx(

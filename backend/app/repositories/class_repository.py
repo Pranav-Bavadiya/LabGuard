@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 import re
 from typing import Optional
@@ -9,8 +10,12 @@ from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
 from ..db.mongodb import get_database
+from ..db.repo_logging import instrument_repository
+
+logger = logging.getLogger(__name__)
 
 
+@instrument_repository
 class ClassRepository:
     """MongoDB class repository for classroom management."""
 
@@ -69,6 +74,7 @@ class ClassRepository:
                 return self._serialize_class_doc(class_doc)
             return None
         except Exception:
+            logger.warning("ClassRepository.get_class_by_id: swallowed exception (returning fallback)", exc_info=True)
             return None
 
     async def list_teacher_classes(self, teacher_id: str) -> list[dict]:
@@ -116,6 +122,7 @@ class ClassRepository:
             )
             return result.matched_count > 0
         except Exception:
+            logger.warning("ClassRepository.add_student_to_class: swallowed exception (returning fallback)", exc_info=True)
             return False
 
     async def remove_student_from_class(self, class_id: str, student_id: str) -> bool:
@@ -132,6 +139,7 @@ class ClassRepository:
             )
             return result.matched_count > 0
         except Exception:
+            logger.warning("ClassRepository.remove_student_from_class: swallowed exception (returning fallback)", exc_info=True)
             return False
 
     async def get_class_by_join_code(self, join_code: str) -> Optional[dict]:
@@ -163,4 +171,5 @@ class ClassRepository:
             result = await collection.delete_one({"_id": ObjectId(class_id)})
             return result.deleted_count > 0
         except Exception:
+            logger.warning("ClassRepository.delete_class: swallowed exception (returning fallback)", exc_info=True)
             return False

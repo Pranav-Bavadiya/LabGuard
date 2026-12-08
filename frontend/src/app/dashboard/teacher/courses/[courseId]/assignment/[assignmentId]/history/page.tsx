@@ -81,7 +81,7 @@ export default function TeacherAssignmentReportHistoryPage() {
         <p className="text-sm text-red-600 dark:text-red-400">Failed to load report history.</p>
         <button
           type="button"
-          onClick={() => router.push(`/dashboard/course/${courseId}/assignment/${assignmentId}/submissions`)}
+          onClick={() => router.push(`/dashboard/teacher/courses/${courseId}/assignment/${assignmentId}/submissions`)}
           className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
         >
           Back to Submissions
@@ -97,7 +97,7 @@ export default function TeacherAssignmentReportHistoryPage() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => router.push(`/dashboard/course/${courseId}/assignment/${assignmentId}/submissions`)}
+            onClick={() => router.push(`/dashboard/teacher/courses/${courseId}/assignment/${assignmentId}/submissions`)}
             className="p-2 -ml-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
             aria-label="Back to Submissions"
           >
@@ -130,7 +130,7 @@ export default function TeacherAssignmentReportHistoryPage() {
           </p>
           <button
             type="button"
-            onClick={() => router.push(`/dashboard/course/${courseId}/assignment/${assignmentId}/submissions`)}
+            onClick={() => router.push(`/dashboard/teacher/courses/${courseId}/assignment/${assignmentId}/submissions`)}
             className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
           >
             Go to Submissions

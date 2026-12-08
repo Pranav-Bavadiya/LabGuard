@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Optional
 
 from bson import ObjectId
 
 from ..db.mongodb import get_database
+from ..db.repo_logging import instrument_repository
+
+logger = logging.getLogger(__name__)
 
 
+@instrument_repository
 class AssignmentRepository:
     """MongoDB assignment repository."""
 
@@ -36,6 +41,7 @@ class AssignmentRepository:
         size_bytes: Optional[int] = None,
         assignment_file_document_id: Optional[str] = None,
         storage_path: Optional[str] = None,
+        plagiarism_threshold: int = 0,
     ) -> dict:
         """Create a new assignment."""
         db = get_database()
@@ -51,6 +57,11 @@ class AssignmentRepository:
             "size_bytes": size_bytes,
             "assignment_file_document_id": assignment_file_document_id,
             "storage_path": storage_path,
+            # Clustering threshold (0-100): students are joined into a
+            # cluster when their pairwise similarity is >= this value.
+            # Assignments created before this field existed are read with
+            # .get("plagiarism_threshold", 0) wherever consumed.
+            "plagiarism_threshold": plagiarism_threshold,
             "submissions": [],
             "created_at": datetime.utcnow(),
             "updated_at": datetime.utcnow(),
@@ -72,6 +83,7 @@ class AssignmentRepository:
                 return self._serialize_assignment(assignment)
             return None
         except Exception:
+            logger.warning("AssignmentRepository.get_assignment_by_id: swallowed exception (returning fallback)", exc_info=True)
             return None
 
     async def list_class_assignments(self, class_id: str) -> list[dict]:
@@ -103,4 +115,5 @@ class AssignmentRepository:
             result = await collection.delete_one({"_id": ObjectId(assignment_id)})
             return result.deleted_count > 0
         except Exception:
+            logger.warning("AssignmentRepository.delete_assignment: swallowed exception (returning fallback)", exc_info=True)
             return False

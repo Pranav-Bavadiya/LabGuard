@@ -36,7 +36,7 @@ export const apiClient = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
-  timeout: 300000, // 30 second timeout for requests (in milliseconds)
+  timeout: 216000000, // 30 second timeout for requests (in milliseconds)
 });
 
 apiClient.interceptors.request.use((config) => {

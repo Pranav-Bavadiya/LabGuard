@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Optional
 
 from bson import ObjectId
 
 from ..db.mongodb import get_database
+from ..db.repo_logging import instrument_repository
+
+logger = logging.getLogger(__name__)
 from ..db.schemas.auth_schema import UserRole
 
 
+@instrument_repository
 class UserRepository:
     """MongoDB user repository for authentication and user management."""
 
@@ -63,6 +68,7 @@ class UserRepository:
                 user["id"] = str(user["_id"])
             return user
         except Exception:
+            logger.warning("UserRepository.get_user_by_id: swallowed exception (returning fallback)", exc_info=True)
             return None
 
     async def get_users_by_ids(self, user_ids: list[str]) -> list[dict]:
@@ -78,6 +84,7 @@ class UserRepository:
                 users.append(user)
             return users
         except Exception:
+            logger.warning("UserRepository.get_users_by_ids: swallowed exception (returning fallback)", exc_info=True)
             return []
 
     async def user_exists(self, email: str) -> bool:
@@ -107,6 +114,7 @@ class UserRepository:
             )
             return result.modified_count > 0
         except Exception:
+            logger.warning("UserRepository.set_password_hash: swallowed exception (returning fallback)", exc_info=True)
             return False
 
     async def set_password_reset_token(
@@ -156,4 +164,5 @@ class UserRepository:
             )
             return result.modified_count > 0
         except Exception:
+            logger.warning("UserRepository.clear_password_reset_token: swallowed exception (returning fallback)", exc_info=True)
             return False

@@ -3,13 +3,13 @@ import { Course } from "@/lib/api";
 
 interface CourseCardProps {
   course: Course;
-  /** Base path for the link. Defaults to "/dashboard/course" (teacher route). */
+  /** Base path for the link. Defaults to the teacher route. */
   basePath?: string;
 }
 
 export function CourseCard({
   course,
-  basePath = "/dashboard/course",
+  basePath = "/dashboard/teacher/courses",
 }: CourseCardProps) {
   return (
     <Link href={`${basePath}/${course.id}`}>

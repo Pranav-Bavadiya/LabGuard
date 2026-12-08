@@ -34,6 +34,10 @@ class AssignmentCreateRequest(APIModel):
     size_bytes: int = Field(gt=0, le=104857600)
     file_type: AssignmentFileType = AssignmentFileType.other
     description: str | None = Field(default=None, max_length=2000)
+    # Clustering threshold (0-100): two students (single-file or ZIP
+    # submissions alike) are joined into the same cluster when their
+    # pairwise similarity is >= this value. See services/cluster_service.py.
+    plagiarism_threshold: int = Field(default=0, ge=0, le=100)
 
     @field_validator("content_type")
     @classmethod
@@ -71,6 +75,7 @@ class AssignmentSummary(APIModel):
     status: AssignmentStatus
     submission_count: int = 0
     created_at: datetime
+    plagiarism_threshold: int = Field(default=0, ge=0, le=100)
 
 
 class AssignmentDetails(AssignmentSummary):
