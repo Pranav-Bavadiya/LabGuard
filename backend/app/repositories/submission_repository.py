@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Optional
 
 from bson import ObjectId
 
 from ..db.mongodb import get_database
+from ..db.repo_logging import instrument_repository
+
+logger = logging.getLogger(__name__)
 
 
+@instrument_repository
 class SubmissionRepository:
     """MongoDB submission repository."""
 
@@ -56,6 +61,7 @@ class SubmissionRepository:
                 return self._serialize_submission(submission)
             return None
         except Exception:
+            logger.warning("SubmissionRepository.get_submission_by_id: swallowed exception (returning fallback)", exc_info=True)
             return None
 
     async def list_assignment_submissions(self, assignment_id: str) -> list[dict]:
@@ -98,6 +104,7 @@ class SubmissionRepository:
             result = await collection.delete_one({"_id": ObjectId(submission_id)})
             return result.deleted_count > 0
         except Exception:
+            logger.warning("SubmissionRepository.delete_submission: swallowed exception (returning fallback)", exc_info=True)
             return False
 
     async def delete_submissions_by_assignment(self, assignment_id: str) -> int:

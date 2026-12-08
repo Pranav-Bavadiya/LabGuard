@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +17,8 @@ except ModuleNotFoundError:  # keep API importable even if service isn't present
 from ...repositories.assignment_repository import AssignmentRepository
 from ...repositories.class_repository import ClassRepository
 from ...repositories.submission_repository import SubmissionRepository
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 if DocumentManagementService is not None:
@@ -51,6 +54,7 @@ async def _get_requester_context(
 async def _can_access_document(document_id: str, requester_id: str, role: str) -> bool:
     """Check whether requester can access given document id."""
     if role == "admin":
+        logger.debug("Document access granted (admin) | document_id=%s", document_id)
         return True
 
     assignment = await assignment_repo.get_assignment_by_document_id(document_id)
@@ -79,6 +83,7 @@ async def _can_access_document(document_id: str, requester_id: str, role: str) -
         return False
 
     # For standalone documents, only owner can access.
+    logger.debug("Document access: no assignment/submission link | document_id=%s user_id=%s", document_id, requester_id)
     return False
 
 
@@ -88,22 +93,27 @@ async def upload_document(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> dict:
     if doc_service is None:
+        logger.error("Upload requested but DocumentManagementService is unavailable")
         raise HTTPException(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
             detail="Document management service is not available",
         )
     owner_id, _ = await _get_requester_context(credentials)
+    logger.info("Document upload | owner_id=%s file=%r content_type=%s", owner_id, file.filename, file.content_type)
 
     try:
         content = await file.read()
+        logger.debug("Upload read | size_bytes=%d", len(content))
         doc = await doc_service.upload_document(
             filename=file.filename or "document",
             content_type=file.content_type or "application/octet-stream",
             file_content=content,
             owner_id=owner_id,
         )
+        logger.info("Document uploaded | document_id=%s owner_id=%s", doc["id"], owner_id)
         return {"message": "Document uploaded", "data": {"document_id": doc["id"]}}
-    except Exception as e:
+    except Exception:
+        logger.exception("Document upload failed | owner_id=%s file=%r", owner_id, file.filename)
         raise HTTPException(status_code=500, detail="Upload failed")
 
 
@@ -121,15 +131,18 @@ async def get_document(
 
     doc = await doc_service.get_document(document_id)
     if not doc:
+        logger.warning("Get document: not found | document_id=%s", document_id)
         raise HTTPException(status_code=404, detail="Document not found")
     if doc.get("owner_id") != requester_id and not await _can_access_document(
         document_id,
         requester_id,
         role,
     ):
+        logger.warning("Get document denied | document_id=%s user_id=%s role=%s", document_id, requester_id, role)
         raise HTTPException(
             status_code=403, detail="Not authorized to access this document"
         )
+    logger.debug("Document retrieved | document_id=%s user_id=%s", document_id, requester_id)
     return {"message": "Document retrieved", "data": doc}
 
 
@@ -147,15 +160,19 @@ async def delete_document(
 
     doc = await doc_service.get_document(document_id)
     if not doc:
+        logger.warning("Delete document: not found | document_id=%s", document_id)
         raise HTTPException(status_code=404, detail="Document not found")
     if doc.get("owner_id") != requester_id and role != "admin":
+        logger.warning("Delete document denied | document_id=%s user_id=%s", document_id, requester_id)
         raise HTTPException(
             status_code=403, detail="Not authorized to delete this document"
         )
 
     success = await doc_service.delete_document(document_id)
     if not success:
+        logger.warning("Delete document: nothing deleted | document_id=%s", document_id)
         raise HTTPException(status_code=404, detail="Document not found")
+    logger.info("Document deleted | document_id=%s by user_id=%s", document_id, requester_id)
     return {"message": "Document deleted", "data": {"document_id": document_id}}
 
 
@@ -173,22 +190,26 @@ async def download_document(
 
     doc = await doc_service.get_document(document_id)
     if not doc:
+        logger.warning("Download: document not found | document_id=%s", document_id)
         raise HTTPException(status_code=404, detail="Document not found")
     if doc.get("owner_id") != requester_id and not await _can_access_document(
         document_id,
         requester_id,
         role,
     ):
+        logger.warning("Download denied | document_id=%s user_id=%s role=%s", document_id, requester_id, role)
         raise HTTPException(
             status_code=403, detail="Not authorized to download this document"
         )
 
     content = await doc_service.get_document_binary_content(document_id)
     if not content:
+        logger.error("Download: binary content missing in storage | document_id=%s", document_id)
         raise HTTPException(status_code=500, detail="Document content not available")
 
     filename = Path(doc.get("filename", "document")).name
     media_type = doc.get("content_type") or "application/octet-stream"
+    logger.info("Document download | document_id=%s user_id=%s size_bytes=%d", document_id, requester_id, len(content))
 
     response = Response(content=content, media_type=media_type)
     response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'

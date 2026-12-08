@@ -31,6 +31,23 @@ export type DetectionJob = {
   generated_at?: string | null;
   created_at?: string;
   updated_at?: string;
+  // Token-based progress-bar fields (optional/additive -- older jobs
+  // won't have these yet).
+  total_tokens?: number | null;
+  estimated_seconds?: number | null;
+  stage?: string | null;
+  started_at?: string | null;
+};
+
+export type TextWeights = {
+  gst_coverage: number;
+  pos_similarity: number;
+  style_divergence: number;
+};
+
+export type CodeWeights = {
+  ast_score: number;
+  token_score: number;
 };
 
 export type DetectionJobStatusResponse = ApiEnvelope<DetectionJob>;
@@ -63,6 +80,7 @@ type BackendClass = {
   section?: string | null;
   class_code?: string;
   join_code?: string;
+  students?: string[];
 };
 
 // Mirrors AssignmentSummary / AssignmentDetails from assignment_schema.py
@@ -116,11 +134,14 @@ export interface Submission {
 }
 
 function mapCourse(course: BackendClass): Course {
+  const studentIds = course.students ?? [];
   return {
     id: course.class_id,
     title: course.name,
     subtitle: [course.class_code, course.section].filter(Boolean).join(" • ") || "Class",
     joinCode: course.join_code,
+    studentIds,
+    studentCount: studentIds.length,
   };
 }
 
@@ -131,6 +152,7 @@ function mapAssignment(a: BackendAssignment): Assignment {
     title: a.title ?? a.filename,
     description: a.description ?? "",
     dueDate: a.due_date ?? undefined,
+    status: a.status,
   };
 }
 
@@ -180,11 +202,15 @@ export const fetchSubmissions = async (assignmentId: string): Promise<Submission
 
 export const runPlagiarismCheck = async (
   assignmentId: string,
-  force = false
+  force = false,
+  textWeights?: TextWeights,
+  codeWeights?: CodeWeights
 ): Promise<DetectionJob> => {
   const res = await apiClient.post<ApiEnvelope<DetectionJob>>(`/detection/run`, {
     assignment_id: assignmentId,
     force,
+    text_weights: textWeights,
+    code_weights: codeWeights,
   });
   return res.data.data;
 };
@@ -195,7 +221,7 @@ export const getDetectionJob = async (jobId: string): Promise<DetectionJob> => {
   }
 
   try {
-    const res = await apiClient.get<DetectionJobStatusResponse>(`/detection/jobs/${jobId}`, { timeout: 30000 });
+    const res = await apiClient.get<DetectionJobStatusResponse>(`/detection/jobs/${jobId}`, { timeout: 8460000 });
     const job = res.data.data;
 
     if (!job?.job_id) {
@@ -247,7 +273,7 @@ export const useDetectionJob = (jobId: string | null) =>
       if (query.state.status === "error") return false;
       const status = String(query.state.data?.status ?? "").toLowerCase();
       if (status === "completed" || status === "failed") return false;
-      return 3000;
+      return 1500;
     },
     refetchIntervalInBackground: true,
   });
@@ -346,6 +372,10 @@ export interface CreateAssignmentInput {
   description: string;
   dueDate?: string;
   file: File;
+  // Assignment-level plagiarism threshold (0-100, default 0): two
+  // students are joined into the same cluster when their pairwise
+  // similarity is greater than or equal to this value.
+  plagiarismThreshold?: number;
 }
 
 export const createAssignment = async (data: CreateAssignmentInput): Promise<Assignment> => {
@@ -353,6 +383,10 @@ export const createAssignment = async (data: CreateAssignmentInput): Promise<Ass
   formData.append("file", data.file);
   if (data.description) formData.append("description", data.description);
   if (data.dueDate) formData.append("due_date", data.dueDate);
+  formData.append(
+    "plagiarism_threshold",
+    String(data.plagiarismThreshold ?? 0)
+  );
 
   const res = await apiClient.post<ApiEnvelope<{ assignment_id: string }>>(
     `/classes/${data.courseId}/assignments`,
@@ -444,6 +478,7 @@ export const useDeleteAssignment = () => {
     mutationFn: deleteAssignment,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["submissions"] });
     },
     onError: (error) => {
       console.error("Failed to delete assignment:", error);
@@ -456,10 +491,14 @@ export const useRunPlagiarism = () => {
     mutationFn: ({
       assignmentId,
       force,
+      textWeights,
+      codeWeights,
     }: {
       assignmentId: string;
       force?: boolean;
-    }) => runPlagiarismCheck(assignmentId, force),
+      textWeights?: TextWeights;
+      codeWeights?: CodeWeights;
+    }) => runPlagiarismCheck(assignmentId, force, textWeights, codeWeights),
     onError: (error) => {
       console.error("Failed to run plagiarism check:", error);
     },
@@ -547,3 +586,5 @@ export const useCreateCourse = () => {
     },
   });
 };
+
+export { useTeacherDashboardStats } from "./use-dashboard-stats";

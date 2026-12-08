@@ -29,7 +29,7 @@ export function AssignmentItem({ assignment }: AssignmentItemProps) {
   return (
     <AssignmentCard
       assignment={assignment}
-      href={`/dashboard/course/${assignment.courseId}/assignment/${assignment.id}/submissions`}
+      href={`/dashboard/teacher/courses/${assignment.courseId}/assignment/${assignment.id}/submissions`}
       onDelete={isTeacher ? handleDelete : undefined}
     />
   );

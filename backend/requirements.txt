@@ -15,4 +15,8 @@ pytest>=8.0.0
 pdfplumber>=0.10.0
 python-docx>=0.8.11
 chardet>=5.2.0
+
+# Code plagiarism detection (AST + token fingerprinting)
+tree-sitter>=0.23,<0.27
+tree-sitter-language-pack>=0.2.0
  

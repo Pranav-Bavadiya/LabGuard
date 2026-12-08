@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import asyncio
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -11,10 +12,15 @@ import jwt
 from google.auth.transport import requests as google_requests  # type: ignore[import-not-found]
 from google.oauth2 import id_token as google_id_token  # type: ignore[import-not-found]
 
+from ..core.logging import get_auth_logger, mask_email
 from ..core.settings import get_settings
 from ..db.schemas.auth_schema import UserRole
 from .email_service import EmailService
 from ..repositories.user_repository import UserRepository
+
+
+logger = logging.getLogger(__name__)
+auth_log = get_auth_logger()
 
 
 class AuthService:
@@ -58,6 +64,7 @@ class AuthService:
 
         # Check if user already exists
         if await self.user_repo.user_exists(email):
+            auth_log.warning("Register blocked | email already exists: %s", mask_email(email))
             raise ValueError(f"User with email {email} already exists")
 
         # Hash password
@@ -71,6 +78,7 @@ class AuthService:
             role=role,
             auth_provider="local",
         )
+        logger.info("User created | user_id=%s role=%s provider=local", user.get("id"), role.value)
 
         return user
 
@@ -80,10 +88,16 @@ class AuthService:
         user = await self.user_repo.get_user_by_email(email)
 
         if not user:
+            auth_log.warning("Login: no account for email=%s", mask_email(email))
             return None
         db_hash = user.get("password_hash", "")
 
         if not self.verify_password(password, db_hash):
+            auth_log.warning(
+                "Login: wrong password | user_id=%s provider=%s",
+                user.get("id"),
+                user.get("auth_provider", "local"),
+            )
             return None
         return user
 
@@ -95,6 +109,7 @@ class AuthService:
         """Authenticate using a Google ID token and provision user on first login."""
         settings = get_settings()
         if not settings.google_oauth_client_id:
+            auth_log.error("Google login requested but GOOGLE_OAUTH_CLIENT_ID is not set")
             raise ValueError("Google OAuth is not configured")
 
         try:
@@ -103,19 +118,24 @@ class AuthService:
                 google_requests.Request(),
                 settings.google_oauth_client_id,
             )
-        except ValueError:
+        except ValueError as exc:
+            auth_log.warning("Google token verification failed: %s", exc)
             return None
 
         if not token_payload.get("email_verified", False):
+            auth_log.warning("Google login blocked | email not verified")
             raise ValueError("Google account email is not verified")
 
         email = str(token_payload.get("email", "")).lower().strip()
         if not email:
+            auth_log.warning("Google token had no email claim")
             return None
 
         existing_user = await self.user_repo.get_user_by_email(email)
         if existing_user:
+            logger.debug("Google login for existing user_id=%s", existing_user.get("id"))
             return existing_user
+        logger.info("Provisioning new Google user | email=%s role=%s", mask_email(email), role.value)
 
         full_name = str(token_payload.get("name") or email.split("@")[0]).strip()
         random_password = secrets.token_urlsafe(32)
@@ -158,6 +178,8 @@ class AuthService:
         normalized_email = email.lower().strip()
         user = await self.user_repo.get_user_by_email(normalized_email)
         if not user:
+            # Same response is returned to the caller (anti-enumeration); log it here.
+            auth_log.info("Password reset: no account for email=%s (silently ignored)", mask_email(normalized_email))
             return False
 
         token = secrets.token_urlsafe(32)
@@ -175,8 +197,10 @@ class AuthService:
             token,
         )
         if not sent:
+            auth_log.error("Password reset email NOT sent | user_id=%s - token cleared", user["id"])
             await self.user_repo.clear_password_reset_token(user["id"])
             return False
+        auth_log.info("Password reset email sent | user_id=%s expires_in=30min", user["id"])
         return True
 
     async def reset_password(self, token: str, new_password: str) -> bool:
@@ -185,10 +209,12 @@ class AuthService:
         token_hash = self.hash_password(token)
         user = await self.user_repo.get_user_by_password_reset_token(token_hash)
         if not user:
+            auth_log.warning("Password reset: token not recognised")
             return False
 
         expires_at = user.get("password_reset_expires_at")
         if not expires_at:
+            auth_log.warning("Password reset: user %s has no expiry on token", user["id"])
             await self.user_repo.clear_password_reset_token(user["id"])
             return False
 
@@ -197,11 +223,14 @@ class AuthService:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
 
         if datetime.now(timezone.utc) > expires_at:
+            auth_log.warning("Password reset: token expired | user_id=%s", user["id"])
             await self.user_repo.clear_password_reset_token(user["id"])
             return False
 
         new_hash = self.hash_password(new_password)
-        return await self.user_repo.set_password_hash(user["id"], new_hash)
+        ok = await self.user_repo.set_password_hash(user["id"], new_hash)
+        auth_log.info("Password reset applied | user_id=%s ok=%s", user["id"], ok)
+        return ok
 
     async def change_password(
         self,
@@ -213,6 +242,7 @@ class AuthService:
         self.validate_password(new_password)
         user = await self.user_repo.get_user_by_id(user_id)
         if not user:
+            auth_log.warning("Change password: user not found | user_id=%s", user_id)
             return False
 
         if not self.verify_password(current_password, user.get("password_hash", "")):

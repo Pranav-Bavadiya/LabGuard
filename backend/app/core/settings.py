@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     password_reset_url: str | None = None
     google_oauth_client_id: str | None = None
+    # Logging (see app/core/logging.py)
+    log_level: str = "DEBUG"
+    log_console_level: str = "INFO"
+    log_dir: str = "logs"
+    log_json: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",

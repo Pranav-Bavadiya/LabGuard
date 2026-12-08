@@ -72,6 +72,16 @@ class PlagiarismConfig:
     # Lower value (0.6) = more lenient, catches more paraphrases
     pos_similarity_threshold: float = 0.7
 
+    # Professor-configurable text-score component weights (ZIP-submission
+    # spec Part 6.1/6.4): GST_coverage / POS_similarity / StyleDivergence
+    # fractional weights, must sum to 1.0. Defaults match the pre-existing
+    # hardcoded alpha=0.6/beta=0.3/gamma=0.1 split exactly, so a caller that
+    # never configures weights gets byte-for-byte the same scores as
+    # before this feature existed.
+    gst_weight: float = 0.6
+    pos_weight: float = 0.3
+    style_weight: float = 0.1
+
     def __post_init__(self) -> None:
         """Validate configuration parameters."""
         if self.shingle_size < 2 or self.shingle_size > 8:
@@ -91,6 +101,20 @@ class PlagiarismConfig:
         
         if not (0.5 <= self.pos_similarity_threshold <= 0.95):
             raise ValueError("pos_similarity_threshold must be in [0.5, 0.95]")
+
+        for name, value in (
+            ("gst_weight", self.gst_weight),
+            ("pos_weight", self.pos_weight),
+            ("style_weight", self.style_weight),
+        ):
+            if not (0.0 <= value <= 1.0):
+                raise ValueError(f"{name} must be in [0.0, 1.0]")
+
+        weight_total = self.gst_weight + self.pos_weight + self.style_weight
+        if abs(weight_total - 1.0) > 1e-6:
+            raise ValueError(
+                f"gst_weight + pos_weight + style_weight must sum to 1.0 (got {weight_total})"
+            )
 
 
 class PlagiarismDetector:
@@ -666,10 +690,14 @@ class PlagiarismDetector:
         Returns:
             Combined similarity score [0, 1]
         """
-        # Weight components
-        alpha = 0.6   # raw text similarity weight
-        beta = 0.3    # POS similarity weight
-        gamma = 0.1   # stylometry similarity weight
+        # Weight components -- now sourced from the (validated,
+        # professor-configurable) PlagiarismConfig instead of being
+        # hardcoded, per ZIP-submission spec Part 6.4. Defaults are
+        # unchanged (0.6/0.3/0.1), so existing behavior is preserved
+        # byte-for-byte when weights are left at their defaults.
+        alpha = self.config.gst_weight    # raw text (GST coverage) similarity weight
+        beta = self.config.pos_weight     # POS similarity weight
+        gamma = self.config.style_weight  # stylometry (style) similarity weight
 
         # Ensure safe denominator
         doc_length = max(doc_length, 1)

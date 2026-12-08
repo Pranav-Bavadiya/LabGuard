@@ -21,6 +21,7 @@ type BackendClass = {
   description?: string | null;
   teacher_id?: string;
   student_count?: number;
+  students?: string[];
 };
 
 // Mirrors AssignmentSummary / AssignmentDetails from assignment_schema.py
@@ -57,11 +58,14 @@ type BackendSubmission = {
 /* ------------------------------------------------------------------ */
 
 function mapCourse(c: BackendClass): Course {
+  const studentIds = c.students ?? [];
   return {
     id: c.class_id,
     title: c.name,
     subtitle:
       [c.class_code, c.section].filter(Boolean).join(" • ") || "Class",
+    studentIds,
+    studentCount: c.student_count ?? studentIds.length,
   };
 }
 
@@ -72,6 +76,7 @@ function mapAssignment(a: BackendAssignment): Assignment {
     title: a.title ?? a.filename,
     description: a.description ?? "",
     dueDate: a.due_date ?? undefined,
+    status: a.status,
   };
 }
 
@@ -175,6 +180,7 @@ export const useJoinClass = () => {
     mutationFn: joinClassByCode,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["student", "courses"] });
+      queryClient.invalidateQueries({ queryKey: ["courses"] });
     },
   });
 };
@@ -226,6 +232,9 @@ export const useSubmitAssignment = () => {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
         queryKey: ["submission", variables.assignmentId],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["submissions", variables.assignmentId],
       });
     },
   });
